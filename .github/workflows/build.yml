@@ -1,34 +1,48 @@
 name: build-apk
+
 on:
   push:
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unpack source (仓库只需有 FpVpn.tar.gz + 本 workflow)
+
+      - name: Unpack source
         run: |
           ls -la FpVpn.tar.gz
           tar xzf FpVpn.tar.gz
           ls -la FpVpn
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
-      - name: Install SDK packages
+
+      - name: Install Android SDK packages
         run: |
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          SDKM="$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n 1)"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "sdkmanager=$SDKM"
+          if [ -z "$SDKM" ]; then echo "sdkmanager not found"; ls -R "$ANDROID_HOME" | head -60; exit 1; fi
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          "$SDKM" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
           echo "sdk.dir=$ANDROID_HOME" > FpVpn/local.properties
-      - uses: gradle/gradle-build-action@v3
+
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-          arguments: -p FpVpn assembleDebug
-      - name: Generate CA (备用/给外部工具)
+
+      - name: Build debug APK
+        run: gradle -p FpVpn assembleDebug --no-daemon --stacktrace
+
+      - name: Generate CA
         run: |
-          pip install -q cryptography
+          pip install --break-system-packages -q cryptography || pip install -q cryptography
           python - <<'PY'
           from cryptography import x509
           from cryptography.x509.oid import NameOID
@@ -45,13 +59,15 @@ jobs:
                   .not_valid_after(now + datetime.timedelta(days=3650))
                   .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
                   .sign(k, hashes.SHA256()))
-          open("fpvpn_ca.crt","wb").write(cert.public_bytes(serialization.Encoding.PEM))
+          open("fpvpn_ca.crt", "wb").write(cert.public_bytes(serialization.Encoding.PEM))
           print("CA generated")
           PY
+
       - uses: actions/upload-artifact@v4
         with:
           name: FpVpn-release-apk
           path: FpVpn/app/build/outputs/apk/debug/*.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: fpvpn-ca
