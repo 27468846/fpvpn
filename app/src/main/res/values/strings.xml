@@ -1,0 +1,8 @@
+<resources>
+  <string name="app_name">FpVpn</string>
+  <string name="start">启动VPN封包</string>
+  <string name="stop">停止</string>
+  <string name="import_fp">导入 .fp 规则</string>
+  <string name="status">状态: 未运行</string>
+  <string name="notif_ch">FpVpn 运行中</string>
+</resources>

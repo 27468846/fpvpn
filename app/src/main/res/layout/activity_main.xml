@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:orientation="vertical"
+  android:padding="16dp">
+  <Button
+    android:id="@+id/btnStart"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:text="启动VPN封包"/>
+  <Button
+    android:id="@+id/btnStop"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:text="停止"/>
+  <Button
+    android:id="@+id/btnImport"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:text="导入 .fp 规则"/>
+  <Button
+    android:id="@+id/btnCert"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:text="安装CA证书(仅TLS-MITM需要)"/>
+  <EditText
+    android:id="@+id/etApp"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:hint="指定应用包名(如 com.tencent.xxx)"
+    android:inputType="text"/>
+  <Button
+    android:id="@+id/btnSaveApp"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:text="设为指定应用(仅该App走VPN，重启生效)"/>
+  <Button
+    android:id="@+id/btnGlobalApp"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:text="恢复全局(所有App走VPN)"/>
+  <TextView
+    android:id="@+id/tvApps"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingTop="6dp"
+    android:textSize="13sp"/>
+  <TextView
+    android:id="@+id/tvStatus"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingTop="12dp"
+    android:text="状态: 未运行"/>
+  <ScrollView
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:paddingTop="12dp">
+    <TextView
+      android:id="@+id/tvLog"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:textSize="11sp"/>
+  </ScrollView>
+</LinearLayout>

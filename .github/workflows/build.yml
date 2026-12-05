@@ -1,62 +1,94 @@
 name: build-apk
+
 on:
   push:
+    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
+
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unpack source
-        run: |
-          ls -la FpVpn.tar.gz
-          tar xzf FpVpn.tar.gz
-          ls -la FpVpn
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Prepare Android SDK (self-managed, 不依赖 setup-android)
+
+      - name: Prepare Android SDK
         run: |
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_HOME=$ANDROID_HOME"
           CMDB=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin 2>/dev/null | sort | tail -1)
-          echo "cmdline bin=$CMDB"
           export PATH="$CMDB:$PATH"
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-          echo "sdk.dir=$ANDROID_HOME" > FpVpn/local.properties
-      - uses: gradle/gradle-build-action@v3
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "cmake;3.22.1" "ndk;26.1.10909125"
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "$CMDB" >> "$GITHUB_PATH"
+
+      - name: Restore signing keystore
+        env:
+          KS_B64: ${{ secrets.KS_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/fpvpn.jks"
+            echo "KS_FILE=$RUNNER_TEMP/fpvpn.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::KS_B64 secret missing, release APK will be unsigned"
+          fi
+
+      - name: Version from ref
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "VERSION_NAME=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          else
+            echo "VERSION_NAME=1.0.0-${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          fi
+          echo "VERSION_CODE=$(( GITHUB_RUN_NUMBER + 100 ))" >> "$GITHUB_ENV"
+
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-          arguments: -p FpVpn assembleDebug
-      - name: Generate CA (备用/给外部工具)
+
+      - name: Build release APK
+        env:
+          KS_PASS: ${{ secrets.KS_PASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
         run: |
-          pip install -q cryptography
-          python - <<'PY'
-          from cryptography import x509
-          from cryptography.x509.oid import NameOID
-          from cryptography.hazmat.primitives.asymmetric import rsa
-          from cryptography.hazmat.primitives import hashes, serialization
-          import datetime
-          k = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-          sub = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "FpVpn Local CA")])
-          now = datetime.datetime.utcnow()
-          cert = (x509.CertificateBuilder()
-                  .subject_name(sub).issuer_name(sub)
-                  .public_key(k.public_key()).serial_number(x509.random_serial_number())
-                  .not_valid_before(now - datetime.timedelta(days=1))
-                  .not_valid_after(now + datetime.timedelta(days=3650))
-                  .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
-                  .sign(k, hashes.SHA256()))
-          open("fpvpn_ca.crt","wb").write(cert.public_bytes(serialization.Encoding.PEM))
-          print("CA generated")
-          PY
+          gradle -p . assembleRelease --no-daemon -Dorg.gradle.jvmargs=-Xmx3g
+          ls -l app/build/outputs/apk/release/
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p out
+          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -1)
+          cp "$APK" "out/FpVpn-${VERSION_NAME}.apk"
+          cd out && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: Verify signature
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort | tail -1)
+          "$BT/apksigner" verify --print-certs "out/FpVpn-${VERSION_NAME}.apk" | head -5 || true
+
       - uses: actions/upload-artifact@v4
         with:
-          name: FpVpn-release-apk
-          path: FpVpn/app/build/outputs/apk/debug/*.apk
-      - uses: actions/upload-artifact@v4
+          name: FpVpn-apk
+          path: out/*
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
         with:
-          name: fpvpn-ca
-          path: fpvpn_ca.crt
+          name: FpVpn ${{ env.VERSION_NAME }}
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            out/FpVpn-${{ env.VERSION_NAME }}.apk
+            out/SHA256SUMS.txt
