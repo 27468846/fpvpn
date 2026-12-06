@@ -46,6 +46,17 @@ Android 上的**本地封包改写 VPN**：用系统 `VpnService` 接管出站�
 
 内置默认 3 条规则（`FpRules.DEFAULT_XML`），与 `tools/fp_engine.py` 语义一致。
 
+### 自测规则
+
+`test/fpvpn-test.fp` 是两条可直接验证的规则，只改**上行请求**（当前版本 `applyUp=true / applyDown=false`）：
+
+| 打开 | 正常 | 规则命中 |
+| --- | --- | --- |
+| `http://httpbin.org/get?fp=TEST` | JSON 里 `"fp": "TEST"` | `"fp": "XEST"` |
+| `http://mirrors.aliyun.com/ubuntu/` | 200 目录页 | 404（路径被改成 `/xbuntu/`） |
+
+前置条件：URL 必须是 `http://`（有锁头就是 HTTPS，规则不会命中，因为密文不可改）；手机若启用了 IPv6，浏览器可能走 IPv6 绕过 TUN（TUN 只建了 IPv4 `0.0.0.0/0`）。
+
 ## 构建
 
 CI（推荐，无需本地环境）：`.github/workflows/build.yml` 在 push / 打 tag / 手动触发时自动跑 —— JDK 17 + Android SDK 34 + NDK，`assembleRelease`，用仓库 Secrets 里的 keystore 签名，产物上传 artifact；**推 `v*` tag 时自动创建 Release 并附 APK + SHA256SUMS**。
