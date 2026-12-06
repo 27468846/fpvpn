@@ -16,8 +16,10 @@
 
 ```bash
 python3 make_fp.py page-httpforever.html "A reliably insecure connection" "Doubao official site is here!!" demo-httpforever.fp
-# rules=120 hits=120 match=PASS
+# rules=30 hits=30 match=PASS   ← 该命令默认只改第一处
 ```
+
+仓库里的 `demo-httpforever.fp` 是把 4 处全改（120 条规则），比脚本默认行为多覆盖 3 处。
 
 操作步骤：
 
