@@ -82,6 +82,9 @@ class PacketVpnService : VpnService() {
     val pf = File(filesDir, "rule_ports")
     rulePorts = if (pf.exists())
       pf.readText().split(',', ' ', '\n').mapNotNull { it.trim().toIntOrNull() }.toSet() else emptySet()
+    val df = File(filesDir, "apply_down")
+    applyDown = try { df.exists() && df.readText().trim() == "1" } catch (_: Exception) { false }
+    Log.i(TAG, "applyUp=$applyUp applyDown=$applyDown")
     Log.i(TAG, "rules loaded=" + rules.size + " active=" + rules.count { it.active } + " rulePorts=" + rulePorts)
     val dns = systemDns()
     Log.i(TAG, "vpn dns=" + dns.joinToString(","))

@@ -20,6 +20,11 @@
     android:layout_height="wrap_content"
     android:text="导入 .fp 规则"/>
   <Button
+    android:id="@+id/btnDir"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:text="下行改写: 关 (只改上行)"/>
+  <Button
     android:id="@+id/btnCert"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"

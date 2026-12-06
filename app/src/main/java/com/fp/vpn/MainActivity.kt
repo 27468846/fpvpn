@@ -35,10 +35,31 @@ class MainActivity : Activity() {
       tvStatus.text = "状态: 已请求停止"
     }
     findViewById<Button>(R.id.btnImport).setOnClickListener { pickFp() }
+    findViewById<Button>(R.id.btnDir).setOnClickListener { toggleDown() }
     findViewById<Button>(R.id.btnCert).setOnClickListener { installCa() }
     findViewById<Button>(R.id.btnSaveApp).setOnClickListener { saveApp() }
     findViewById<Button>(R.id.btnGlobalApp).setOnClickListener { globalApp() }
     refreshApps()
+    refreshDir()
+  }
+
+  // 下行改写开关：文件 filesDir/apply_down 内容 "1" 为开，服务启动时读取
+  private fun downEnabled(): Boolean = File(filesDir, "apply_down").readTextOrNull()?.trim() == "1"
+
+  private fun File.readTextOrNull(): String? = try { if (exists()) readText() else null } catch (e: Exception) { null }
+
+  private fun toggleDown() {
+    try {
+      val f = File(filesDir, "apply_down")
+      if (downEnabled()) { f.writeText("0"); log("下行改写已关闭(重启VPN生效)") }
+      else { f.writeText("1"); log("下行改写已开启(重启VPN生效)") }
+      refreshDir()
+    } catch (e: Exception) { log("切换失败: " + e.message) }
+  }
+
+  private fun refreshDir() {
+    val b = findViewById<Button>(R.id.btnDir)
+    b.text = if (downEnabled()) "下行改写: 开 (上行+下行都改)" else "下行改写: 关 (只改上行)"
   }
 
   private fun saveApp() {
