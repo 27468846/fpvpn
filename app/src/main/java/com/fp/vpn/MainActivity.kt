@@ -9,6 +9,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import java.io.File
+import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
   private lateinit var tvStatus: TextView
@@ -41,6 +42,20 @@ class MainActivity : Activity() {
     findViewById<Button>(R.id.btnGlobalApp).setOnClickListener { globalApp() }
     refreshApps()
     refreshDir()
+    thread(name = "ui-log", isDaemon = true) {
+      var shown = 0
+      while (true) {
+        val list = PacketVpnService.uiLogs
+        synchronized(list) {
+          while (shown < list.size) {
+            val line = list[shown]
+            runOnUiThread { tvLog.append(line + "\n") }
+            shown++
+          }
+        }
+        Thread.sleep(600)
+      }
+    }
   }
 
   // 下行改写开关：文件 filesDir/apply_down 内容 "1" 为开，服务启动时读取
