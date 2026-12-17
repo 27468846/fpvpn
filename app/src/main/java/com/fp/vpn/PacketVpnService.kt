@@ -46,7 +46,16 @@ class PacketVpnService : VpnService() {
     val GAME_DENY = setOf<String>()
     const val GAME_DENY_REASON = "游戏黑名单已移除，游戏一律放行走 VPN"
     private val EMPTY = ByteArray(0)
+    // 界面可见日志（无 adb 时截图排查用）
+    val uiLogs: MutableList<String> = java.util.Collections.synchronizedList(java.util.ArrayList())
+    fun logUi(msg: String) {
+      uiLogs.add(msg)
+      if (uiLogs.size > 400) uiLogs.removeAt(0)
+    }
   }
+
+  private fun slog(m: String) { Log.i(TAG, m); logUi(m) }
+  private fun elog(m: String, e: Exception) { Log.e(TAG, m, e); logUi("$m: ${e.message}") }
 
   @Volatile var running = false
   private var pfd: ParcelFileDescriptor? = null
@@ -84,10 +93,9 @@ class PacketVpnService : VpnService() {
       pf.readText().split(',', ' ', '\n').mapNotNull { it.trim().toIntOrNull() }.toSet() else emptySet()
     val df = File(filesDir, "apply_down")
     applyDown = try { df.exists() && df.readText().trim() == "1" } catch (_: Exception) { false }
-    Log.i(TAG, "applyUp=$applyUp applyDown=$applyDown")
-    Log.i(TAG, "rules loaded=" + rules.size + " active=" + rules.count { it.active } + " rulePorts=" + rulePorts)
+    slog("rules loaded=" + rules.size + " active=" + rules.count { it.active } + " rulePorts=" + rulePorts + " applyUp=$applyUp applyDown=$applyDown")
     val dns = systemDns()
-    Log.i(TAG, "vpn dns=" + dns.joinToString(","))
+    slog("vpn dns=" + dns.joinToString(","))
     val b = Builder()
       .addAddress("10.19.88.1", 24)
       .addRoute("0.0.0.0", 0)
@@ -223,6 +231,8 @@ class PacketVpnService : VpnService() {
     ((ip[0].toLong() and 0xFF) shl 24) or ((ip[1].toLong() and 0xFF) shl 16) or
       ((ip[2].toLong() and 0xFF) shl 8) or (ip[3].toLong() and 0xFF)
 
+  private fun ip4(b: ByteArray): String = b.joinToString(".") { (it.toInt() and 0xFF).toString() }
+
   private fun flowKey(src: ByteArray, sp: Int, dst: ByteArray, dp: Int): Long {
     var h = ipToLong(src); h = h * 31 + sp; h = h * 31 + ipToLong(dst); h = h * 31 + dp
     return h
@@ -253,6 +263,7 @@ class PacketVpnService : VpnService() {
       if (cur != null && !cur.handshakeDone) return
       cur?.kill()
       val fl = TcpFlow(src, sp, dst, dp, seq, win.toLong())
+      slog("SYN ${ip4(src)}:$sp -> ${ip4(dst)}:$dp")
       if (tcp.size >= MAX_FLOWS) { fl.kill(); Log.w(TAG, "too many flows, drop syn"); return }
       tcp[key] = fl
       fl.start()
@@ -303,6 +314,7 @@ class PacketVpnService : VpnService() {
     private val downStream = FpRules.RuleStream(rules)
     private val sock = Socket()
     @Volatile var handshakeDone = false
+    @Volatile private var downFirst = true
 
     private fun gated(): Boolean = rulePorts.isEmpty() || rulePorts.contains(sport) || rulePorts.contains(cport)
 
@@ -318,9 +330,10 @@ class PacketVpnService : VpnService() {
         sock.connect(InetSocketAddress(InetAddress.getByAddress(sip), sport), CONNECT_TIMEOUT)
       } catch (e: Exception) {
         reason = "connect-fail"
-        Log.e(TAG, "connect " + sip.joinToString(".") { ((it.toInt() and 0xFF).toString()) } + ":" + sport, e)
+        elog("connect ${ip4(sip)}:$sport", e)
         sendRst(); kill(); return
       }
+      slog("dial ok ${ip4(sip)}:$sport")
       synchronized(lock) { lastActive = System.currentTimeMillis() }
       sendSynAck()
       thread(name = "tcp-c2s", isDaemon = true) { upLoop() }
@@ -350,6 +363,7 @@ class PacketVpnService : VpnService() {
           var d = buf.copyOf(n)
           if (applyDown && gated()) d = downStream.apply(d, true)
           downBytes += d.size
+          if (downFirst) { downFirst = false; slog("down first ${d.size}B from ${ip4(sip)}:$sport") }
           onUpData(d)
         }
       } catch (e: Exception) { Log.e(TAG, "down", e) }
@@ -537,8 +551,6 @@ class PacketVpnService : VpnService() {
 
     private fun upStreamRef(): String = rules.filter { it.hits.get() > 0 }.joinToString(",") { it.name + "=" + it.hits.get() }
 
-    private fun ip4(b: ByteArray): String = b.joinToString(".") { (it.toInt() and 0xFF).toString() }
-
     fun buildTcp(
       si: ByteArray, sp: Int, di: ByteArray, dp: Int, seq: Long, ack: Long,
       flags: Int, payload: ByteArray, options: ByteArray?, window: Int
@@ -575,6 +587,7 @@ class PacketVpnService : VpnService() {
     val key = flowKey(cip, cport, sip, sport)
     val ds = DatagramSocket()
     @Volatile var lastActive = System.currentTimeMillis()
+    @Volatile var firstReply = true
     private var closed = false
 
     init {
@@ -589,6 +602,7 @@ class PacketVpnService : VpnService() {
             if (applyDown && (rulePorts.isEmpty() || rulePorts.contains(sport))) out = FpRules.apply(out, rules)
             bytesDown.addAndGet(out.size.toLong())
             lastActive = System.currentTimeMillis()
+            if (firstReply) { firstReply = false; slog("UDP reply ${out.size}B from ${ip4(sip)}:$sport") }
             txEnqueue(buildUdp(sip, sport, cip, cport, out))
           }
         } catch (_: Exception) {}
@@ -618,6 +632,7 @@ class PacketVpnService : VpnService() {
       fl = UdpFlow(src, sp, dst, dp)
       udp[key] = fl
       fl.lastActive = System.currentTimeMillis()
+      slog("UDP flow ${ip4(src)}:$sp -> ${ip4(dst)}:$dp")
     }
     var data = payload
     if (applyUp && (rulePorts.isEmpty() || rulePorts.contains(dp))) data = FpRules.apply(data, rules)
